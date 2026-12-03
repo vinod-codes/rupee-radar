@@ -1,0 +1,4 @@
+__pycache__/
+*.pyc
+rupee_radar.db
+.venv/
