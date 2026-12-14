@@ -26,6 +26,8 @@ STATIC_DIR = BASE / "static"
 
 app = FastAPI(title="Rupee Radar", version="0.1.0")
 
+MAX_UPLOAD_BYTES = 5 * 1024 * 1024  # 5 MB — a CUR export is far smaller
+
 
 def _load_sample_report() -> dict:
     conn = dbmod.connect()
@@ -60,7 +62,20 @@ def get_report() -> JSONResponse:
 
 @app.post("/api/upload")
 async def upload_csv(file: UploadFile = File(...)) -> JSONResponse:
-    raw = await file.read()
+    chunks: list[bytes] = []
+    total = 0
+    while True:
+        chunk = await file.read(64 * 1024)
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > MAX_UPLOAD_BYTES:
+            return JSONResponse(
+                {"error": "File too large. Upload a CUR-format CSV under 5 MB."},
+                status_code=413,
+            )
+        chunks.append(chunk)
+    raw = b"".join(chunks)
     try:
         text = raw.decode("utf-8")
     except UnicodeDecodeError:
