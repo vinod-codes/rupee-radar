@@ -50,3 +50,11 @@ def test_upload_rejects_garbage():
     response = client.post("/api/upload", files=files)
     assert response.status_code == 400
     assert "error" in response.json()
+
+
+def test_upload_rejects_oversized_file():
+    big = b"x" * (5 * 1024 * 1024 + 1)
+    files = {"file": ("big.csv", big, "text/csv")}
+    response = client.post("/api/upload", files=files)
+    assert response.status_code == 413
+    assert "error" in response.json()
