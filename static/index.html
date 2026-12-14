@@ -90,6 +90,9 @@
 <script>
 const inr = n => "₹" + n.toLocaleString("en-IN", {minimumFractionDigits: 2, maximumFractionDigits: 2});
 const usd = n => "$" + n.toLocaleString("en-US", {minimumFractionDigits: 2, maximumFractionDigits: 2});
+function esc(s) {
+  return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
 
 function render(r) {
   document.getElementById("status").textContent =
@@ -116,14 +119,18 @@ function render(r) {
   summary.push(r.waste_flags.length
     ? `${r.waste_flags.length} waste flag(s) found — fixing them could save about ${inr(r.estimated_savings_inr)} a month.`
     : "No waste flags found in this billing data.");
-  document.getElementById("summary").innerHTML = summary.map(s => `<li>${s}</li>`).join("");
+  document.getElementById("summary").innerHTML = summary.map(s => `<li>${esc(s)}</li>`).join("");
 
-  document.getElementById("services").innerHTML = r.by_service.map(s =>
-    `<tr><td>${s.service}</td><td class="num">${inr(s.cost_inr)}</td><td class="num">${usd(s.cost_usd)}</td><td class="num">${s.share_pct}%</td><td><div class="bar" style="width:${s.share_pct}%"></div></td></tr>`).join("");
+  document.getElementById("services").innerHTML = r.by_service.map(s => {
+    const share = Number(s.share_pct) || 0;
+    return `<tr><td>${esc(s.service)}</td><td class="num">${inr(s.cost_inr)}</td><td class="num">${usd(s.cost_usd)}</td><td class="num">${share}%</td><td><div class="bar" style="width:${share}%"></div></td></tr>`;
+  }).join("");
   document.getElementById("months").innerHTML = r.by_month.map(m =>
-    `<tr><td>${m.month}</td><td class="num">${inr(m.cost_inr)}</td><td class="num">${usd(m.cost_usd)}</td></tr>`).join("");
-  document.getElementById("waste").innerHTML = r.waste_flags.length ? r.waste_flags.map(f =>
-    `<div class="flag ${f.confidence}"><h3>${f.title}<span class="pill ${f.confidence}">${f.confidence} confidence</span></h3><p>${f.detail}</p><p class="meta">${f.resource_id} · ${f.month} · ${inr(f.monthly_cost_inr)} / month (${usd(f.monthly_cost_usd)})</p></div>`).join("")
+    `<tr><td>${esc(m.month)}</td><td class="num">${inr(m.cost_inr)}</td><td class="num">${usd(m.cost_usd)}</td></tr>`).join("");
+  document.getElementById("waste").innerHTML = r.waste_flags.length ? r.waste_flags.map(f => {
+    const conf = ["high", "medium", "low"].includes(f.confidence) ? f.confidence : "medium";
+    return `<div class="flag ${conf}"><h3>${esc(f.title)}<span class="pill ${conf}">${conf} confidence</span></h3><p>${esc(f.detail)}</p><p class="meta">${esc(f.resource_id)} · ${esc(f.month)} · ${inr(f.monthly_cost_inr)} / month (${usd(f.monthly_cost_usd)})</p></div>`;
+  }).join("")
     : "<p>No waste flags in this data.</p>";
   document.getElementById("footnote").textContent =
     "Rupee Radar works on CUR-format exports only. It makes no live AWS API calls. " +
@@ -141,11 +148,15 @@ document.getElementById("upload-form").addEventListener("submit", async (e) => {
   status.textContent = "Analysing…";
   const form = new FormData();
   form.append("file", file);
-  const res = await fetch("/api/upload", { method: "POST", body: form });
-  const data = await res.json();
-  if (!res.ok) { status.textContent = "Error: " + (data.error || "upload failed"); return; }
-  status.textContent = `Analysed ${file.name} — ${data.rows_parsed} rows.`;
-  render(data);
+  try {
+    const res = await fetch("/api/upload", { method: "POST", body: form });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) { status.textContent = "Error: " + (data.error || "upload failed"); return; }
+    status.textContent = `Analysed ${file.name} — ${data.rows_parsed} rows.`;
+    render(data);
+  } catch {
+    status.textContent = "Error: upload failed — could not reach the server. Try again.";
+  }
 });
 </script>
 </body>
