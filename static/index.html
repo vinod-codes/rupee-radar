@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rupee Radar — your cloud bill, in plain English</title>
+<style>
+  * { box-sizing: border-box; }
+  body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; margin: 0;
+         background: #0f172a; color: #e2e8f0; }
+  header { background: #1e293b; padding: 20px 24px; border-bottom: 3px solid #22c55e; }
+  header h1 { margin: 0; font-size: 26px; }
+  header h1 span { color: #22c55e; }
+  header p { margin: 6px 0 0; color: #94a3b8; }
+  main { max-width: 960px; margin: 0 auto; padding: 24px; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; }
+  .card { background: #1e293b; border-radius: 10px; padding: 18px; }
+  .card .label { color: #94a3b8; font-size: 13px; text-transform: uppercase; letter-spacing: .05em; }
+  .card .big { font-size: 28px; font-weight: 700; margin-top: 6px; }
+  .card .sub { color: #94a3b8; font-size: 13px; margin-top: 4px; }
+  .card.savings .big { color: #22c55e; }
+  h2 { margin-top: 32px; border-bottom: 1px solid #334155; padding-bottom: 8px; }
+  table { width: 100%; border-collapse: collapse; background: #1e293b; border-radius: 10px; overflow: hidden; }
+  th, td { text-align: left; padding: 10px 14px; border-bottom: 1px solid #334155; }
+  th { color: #94a3b8; font-size: 13px; text-transform: uppercase; }
+  td.num, th.num { text-align: right; }
+  .bar { height: 8px; background: #22c55e; border-radius: 4px; margin-top: 4px; }
+  .flag { background: #1e293b; border-left: 4px solid #f59e0b; border-radius: 8px;
+          padding: 14px 16px; margin-bottom: 12px; }
+  .flag.high { border-left-color: #ef4444; }
+  .flag h3 { margin: 0 0 4px; font-size: 16px; }
+  .flag p { margin: 4px 0; color: #cbd5e1; }
+  .flag .meta { color: #94a3b8; font-size: 13px; }
+  .pill { display: inline-block; font-size: 12px; padding: 2px 8px; border-radius: 999px;
+          background: #334155; margin-left: 8px; vertical-align: middle; }
+  .pill.high { background: #7f1d1d; } .pill.medium { background: #78350f; }
+  .summary { background: #1e293b; border-radius: 10px; padding: 16px 20px; }
+  .summary li { margin: 6px 0; }
+  form { margin-top: 8px; }
+  input[type=file] { color: #e2e8f0; }
+  button { background: #22c55e; color: #052e16; border: 0; border-radius: 8px;
+           padding: 10px 18px; font-weight: 700; cursor: pointer; }
+  footer { color: #64748b; font-size: 13px; padding: 24px; text-align: center; }
+  #status { color: #94a3b8; }
+</style>
+</head>
+<body>
+<header>
+  <h1>₹ Rupee <span>Radar</span></h1>
+  <p>Your cloud bill, in plain English. Upload a CUR billing export — we flag the waste.</p>
+</header>
+<main>
+  <p id="status">Loading report…</p>
+
+  <div class="cards" id="cards" hidden>
+    <div class="card"><div class="label">Total spend</div><div class="big" id="total-inr">—</div><div class="sub" id="total-usd"></div></div>
+    <div class="card"><div class="label">Month over month</div><div class="big" id="mom">—</div><div class="sub" id="mom-sub"></div></div>
+    <div class="card savings"><div class="label">Estimated savings / month</div><div class="big" id="savings">—</div><div class="sub" id="savings-sub"></div></div>
+    <div class="card"><div class="label">Waste flags</div><div class="big" id="flags">—</div><div class="sub" id="flags-sub"></div></div>
+  </div>
+
+  <h2>In plain English</h2>
+  <ul class="summary" id="summary"></ul>
+
+  <h2>Top services by spend</h2>
+  <table>
+    <thead><tr><th>Service</th><th class="num">Spend (₹)</th><th class="num">Spend ($)</th><th class="num">Share</th><th>Share bar</th></tr></thead>
+    <tbody id="services"></tbody>
+  </table>
+
+  <h2>Spend by month</h2>
+  <table>
+    <thead><tr><th>Month</th><th class="num">Spend (₹)</th><th class="num">Spend ($)</th></tr></thead>
+    <tbody id="months"></tbody>
+  </table>
+
+  <h2>Waste flags — check these first</h2>
+  <div id="waste"></div>
+
+  <h2>Analyse your own bill</h2>
+  <p>Upload an AWS Cost and Usage Report (CUR) CSV export. Nothing leaves your machine — the file is analysed on this server only.</p>
+  <form id="upload-form">
+    <input type="file" id="file" accept=".csv" required>
+    <button type="submit">Analyse my CSV</button>
+  </form>
+  <p id="upload-status"></p>
+
+  <footer id="footnote"></footer>
+</main>
+<script>
+const inr = n => "₹" + n.toLocaleString("en-IN", {minimumFractionDigits: 2, maximumFractionDigits: 2});
+const usd = n => "$" + n.toLocaleString("en-US", {minimumFractionDigits: 2, maximumFractionDigits: 2});
+
+function render(r) {
+  document.getElementById("status").textContent =
+    `Showing ${r.rows_parsed} billing rows (${r.months.join(", ")}). ` +
+    (r.rows_skipped ? `${r.rows_skipped} row(s) skipped (unreadable date or cost). ` : "") +
+    r.currency_note + ". Sample data is generated, not a real bill.";
+  document.getElementById("cards").hidden = false;
+  document.getElementById("total-inr").textContent = inr(r.total_inr);
+  document.getElementById("total-usd").textContent = usd(r.total_usd) + " total";
+  const mom = r.mom_change_pct;
+  document.getElementById("mom").textContent = mom === null ? "—" : (mom >= 0 ? "+" : "") + mom + "%";
+  document.getElementById("mom-sub").textContent = mom === null ? "Need two months to compare"
+    : `${r.months[r.months.length-2]} → ${r.months[r.months.length-1]} (${usd(r.mom_change_usd)})`;
+  document.getElementById("savings").textContent = inr(r.estimated_savings_inr);
+  document.getElementById("savings-sub").textContent = usd(r.estimated_savings_usd) + " / month if all flags are fixed";
+  document.getElementById("flags").textContent = r.waste_flags.length;
+  document.getElementById("flags-sub").textContent = r.unknown_attachment_volumes
+    ? r.unknown_attachment_volumes + " volume(s) could not be checked (no attachment tag)" : "All volumes checked";
+
+  const summary = [];
+  summary.push(`Total spend: ${inr(r.total_inr)} (${usd(r.total_usd)}).`);
+  if (r.by_service.length) summary.push(`Biggest cost: ${r.by_service[0].service} — ${inr(r.by_service[0].cost_inr)} (${r.by_service[0].share_pct}% of the bill).`);
+  if (mom !== null) summary.push(`Month over month, spend is ${mom >= 0 ? "up" : "down"} ${Math.abs(mom)}%.`);
+  summary.push(r.waste_flags.length
+    ? `${r.waste_flags.length} waste flag(s) found — fixing them could save about ${inr(r.estimated_savings_inr)} a month.`
+    : "No waste flags found in this billing data.");
+  document.getElementById("summary").innerHTML = summary.map(s => `<li>${s}</li>`).join("");
+
+  document.getElementById("services").innerHTML = r.by_service.map(s =>
+    `<tr><td>${s.service}</td><td class="num">${inr(s.cost_inr)}</td><td class="num">${usd(s.cost_usd)}</td><td class="num">${s.share_pct}%</td><td><div class="bar" style="width:${s.share_pct}%"></div></td></tr>`).join("");
+  document.getElementById("months").innerHTML = r.by_month.map(m =>
+    `<tr><td>${m.month}</td><td class="num">${inr(m.cost_inr)}</td><td class="num">${usd(m.cost_usd)}</td></tr>`).join("");
+  document.getElementById("waste").innerHTML = r.waste_flags.length ? r.waste_flags.map(f =>
+    `<div class="flag ${f.confidence}"><h3>${f.title}<span class="pill ${f.confidence}">${f.confidence} confidence</span></h3><p>${f.detail}</p><p class="meta">${f.resource_id} · ${f.month} · ${inr(f.monthly_cost_inr)} / month (${usd(f.monthly_cost_usd)})</p></div>`).join("")
+    : "<p>No waste flags in this data.</p>";
+  document.getElementById("footnote").textContent =
+    "Rupee Radar works on CUR-format exports only. It makes no live AWS API calls. " +
+    "Flags are billing-data heuristics — confirm in the AWS console before deleting anything.";
+}
+
+fetch("/api/report").then(r => r.json()).then(render)
+  .catch(() => { document.getElementById("status").textContent = "Could not load the report. Is the server running?"; });
+
+document.getElementById("upload-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const file = document.getElementById("file").files[0];
+  if (!file) return;
+  const status = document.getElementById("upload-status");
+  status.textContent = "Analysing…";
+  const form = new FormData();
+  form.append("file", file);
+  const res = await fetch("/api/upload", { method: "POST", body: form });
+  const data = await res.json();
+  if (!res.ok) { status.textContent = "Error: " + (data.error || "upload failed"); return; }
+  status.textContent = `Analysed ${file.name} — ${data.rows_parsed} rows.`;
+  render(data);
+});
+</script>
+</body>
+</html>
