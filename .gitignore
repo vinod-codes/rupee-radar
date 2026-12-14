@@ -2,3 +2,10 @@ __pycache__/
 *.pyc
 rupee_radar.db
 .venv/
+
+# Secrets / environment (never commit real credentials)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
